@@ -87,24 +87,40 @@ npm test
 
 Una vez desplegado en tu propio dominio HTTPS (por ejemplo `https://tu-aoliao.onrender.com`), tanto el frontend como el relay `wss://tu-aoliao.onrender.com/ws` funcionan automáticamente desde cualquier lugar del mundo. También puedes apuntar la app a otro relay desde **Ajustes → Servidor Relay Cifrado**.
 
-## Instalar como app (PWA)
+## App móvil y compartir
 
-En **Android (Chrome)** o **iOS (Safari)** abre tu URL HTTPS y selecciona **Añadir a pantalla de inicio**.
+- **App web en vivo (Android y iPhone):** [https://aoliao.onrender.com](https://aoliao.onrender.com)
+- **APK para Android (7.0+):** descárgala y compártela desde [GitHub Releases](https://github.com/zopoalden-collab/aoliao/releases/latest)
+  - Carga instantánea local con la interfaz empaquetada dentro del APK (`https://appassets.androidplatform.net`) y conectada automáticamente al relay cifrado `wss://aoliao.onrender.com/ws`.
+  - Incluye permisos nativos de cámara (escaneo QR en vivo), micrófono (notas de voz), selector de archivos (galería/respaldos), menú nativo **Compartir** (tarjetas QR PNG y enlaces), botón atrás y enlaces profundos `aoliao://`.
+- **iPhone (iOS):** abre [https://aoliao.onrender.com](https://aoliao.onrender.com) en **Safari → Compartir → Añadir a pantalla de inicio**.
+
+### Compilar el APK localmente
+
+```bash
+npm ci
+npm run build
+rm -rf android/app/src/main/assets/www && mkdir -p android/app/src/main/assets/www
+cp -r dist/* android/app/src/main/assets/www/
+cd android && gradle assembleRelease --no-daemon
+```
 
 ## Estructura del proyecto
 
 ```text
 aoliao/
+├── android/              # Proyecto nativo Android (WebView + puente compartir/QR/deep links)
 ├── server/index.js       # Relay ciego WebSocket + servidor estático seguro
 ├── src/
 │   ├── crypto/e2ee.js    # Criptografía real Web Crypto (ECDH, ECDSA, AES-GCM, PBKDF2)
-│   ├── qr/qr.js          # Generación QR, tarjeta PNG, escáner cámara e imagen
+│   ├── qr/qr.js          # Generación QR, tarjeta PNG compartible, escáner cámara e imagen
 │   ├── net/transport.js  # Transporte dual WebSocket + BroadcastChannel local
 │   ├── state/store.js    # Almacenamiento local-first y respaldos
 │   ├── ui/               # Iconos SVG y utilidades
 │   ├── styles.css        # Sistema visual Obsidiana & Oro Champán (CSS puro)
 │   └── main.js           # Aplicación completa
 ├── public/               # Manifiesto PWA, Service Worker e iconos
+├── .github/workflows/    # CI + compilación y publicación automática de APK
 └── tests/crypto.test.js  # Pruebas unitarias de criptografía
 ```
 

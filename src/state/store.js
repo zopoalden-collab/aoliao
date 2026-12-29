@@ -78,10 +78,17 @@ export const store = {
   },
 };
 
+export const PUBLIC_APP_URL = 'https://aoliao.onrender.com';
+export const PUBLIC_RELAY_WS_URL = 'wss://aoliao.onrender.com/ws';
+export const RELEASES_URL = 'https://github.com/zopoalden-collab/aoliao/releases/latest';
+
 export function defaultRelayWsUrl() {
   if (typeof window === 'undefined') return '';
+  const host = window.location.hostname;
+  // Bundled Android APK (appassets.androidplatform.net) and static hosts use the live Render relay
+  if (host === 'appassets.androidplatform.net' || host.endsWith('github.io') || window.location.protocol === 'file:') {
+    return PUBLIC_RELAY_WS_URL;
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  // GitHub Pages / static hosts don't run our WS server
-  if (window.location.hostname.endsWith('github.io')) return '';
   return `${proto}//${window.location.host}/ws`;
 }

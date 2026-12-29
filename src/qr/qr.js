@@ -95,14 +95,48 @@ export async function downloadQrCard({ uri, displayName, vaultCode }) {
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return;
+  const filename = `aoliao-${vaultCode.toLowerCase()}.png`;
+
+  if (window.AoliaoNative?.shareFile) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const b64 = res.includes(',') ? res.split(',')[1] : res;
+      window.AoliaoNative.shareFile(
+        b64,
+        filename,
+        'image/png',
+        `Invitación privada Àoliáo或 de ${displayName}`
+      );
+    };
+    reader.readAsDataURL(blob);
+    return 'shared';
+  }
+
+  const file = typeof File !== 'undefined' ? new File([blob], filename, { type: 'image/png' }) : null;
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        title: `Àoliáo或 — ${displayName}`,
+        text: `Escanea mi código QR en Àoliáo或 (${vaultCode}) para chatear de forma privada.`,
+        files: [file],
+      });
+      return 'shared';
+    } catch {
+      // User cancelled share; fall through silently
+      return 'cancelled';
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `aoliao-${vaultCode.toLowerCase()}.png`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return 'downloaded';
 }
 
 function roundRect(ctx, x, y, w, h, r) {

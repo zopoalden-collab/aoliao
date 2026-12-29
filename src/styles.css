@@ -1695,4 +1695,10 @@ button {
   .msg-actions {
     display: none;
   }
+  .sidebar-header, .chat-header {
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  .sidebar-footer, .composer-wrap {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
 }

@@ -6,3 +6,12 @@ dist/
 .DS_Store
 data/
 coverage/
+*.apk
+*.jks
+*.keystore
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/app/src/main/assets/www/

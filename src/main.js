@@ -15,7 +15,7 @@ import {
   randomId,
 } from './crypto/e2ee.js';
 import { renderQrCanvas, downloadQrCard, scanVideoFrame, scanImageFile } from './qr/qr.js';
-import { store, defaultRelayWsUrl } from './state/store.js';
+import { store, defaultRelayWsUrl, PUBLIC_APP_URL, RELEASES_URL } from './state/store.js';
 import { TransportClient } from './net/transport.js';
 import { icons } from './ui/icons.js';
 import {
@@ -29,6 +29,8 @@ import {
   formatTtl,
   playSoftChime,
   compressImageFile,
+  copyText,
+  shareText,
   downloadJsonFile,
 } from './ui/helpers.js';
 
@@ -1157,7 +1159,7 @@ function renderMessageStream(scrollBottom = false) {
     b.addEventListener('click', async () => {
       const m = list.find((x) => x.id === b.dataset.copy);
       if (!m?.text) return;
-      await navigator.clipboard.writeText(m.text);
+      await copyText(m.text);
       toast('Mensaje copiado');
     });
   });
@@ -1481,8 +1483,9 @@ async function renderMyQrModal(mRoot) {
         <div class="modal-actions">
           <div class="modal-actions-row">
             <button class="btn btn-secondary" id="btn-copy-invite">${icons.copy(15)} Copiar código</button>
-            <button class="btn btn-primary" id="btn-download-card">${icons.download(15)} Tarjeta PNG</button>
+            <button class="btn btn-primary" id="btn-download-card">${icons.share(15)} Compartir QR</button>
           </div>
+          <button class="btn btn-secondary btn-block btn-sm" id="btn-share-invite-text">${icons.send(14)} Enviar código por WhatsApp / app</button>
           <button class="btn btn-ghost btn-block" id="btn-switch-scan">${icons.scan(15)} Escanear el QR de otra persona</button>
         </div>
       </div>
@@ -1498,16 +1501,21 @@ async function renderMyQrModal(mRoot) {
   if (canvas) await renderQrCanvas(canvas, uri, 248);
 
   document.getElementById('btn-copy-invite').addEventListener('click', async () => {
-    await navigator.clipboard.writeText(uri);
+    await copyText(uri);
     toast('Código de invitación copiado');
   });
   document.getElementById('btn-download-card').addEventListener('click', async () => {
-    await downloadQrCard({
+    const res = await downloadQrCard({
       uri,
       displayName: state.identity.displayName,
       vaultCode: state.identity.vaultCode,
     });
-    toast('Tarjeta de invitación descargada');
+    if (res === 'downloaded') toast('Tarjeta de invitación descargada');
+  });
+  document.getElementById('btn-share-invite-text').addEventListener('click', async () => {
+    const msg = `Agrégate a mi círculo privado en Àoliáo或 (${state.identity.vaultCode}).\n\n1. Abre la app: ${PUBLIC_APP_URL}\n2. Pulsa "Escanear" → "Pegar código" y usa:\n${uri}`;
+    const res = await shareText(msg, `Invitación privada Àoliáo或 de ${state.identity.displayName}`);
+    if (res === 'copied') toast('Invitación copiada para compartir');
   });
 }
 
@@ -1766,6 +1774,15 @@ function renderSettingsModal(mRoot) {
         </div>
 
         <div class="drawer-section" style="margin-top:12px">
+          <span class="drawer-label">Compartir Àoliáo或</span>
+          <div class="modal-actions-row">
+            <button class="btn btn-secondary btn-sm" id="btn-share-app-web">${icons.share(14)} Enlace web</button>
+            <button class="btn btn-secondary btn-sm" id="btn-share-app-apk">${icons.smartphone(14)} APK Android</button>
+          </div>
+          <span class="field-hint">Comparte la app con tus contactos para que intercambien su código QR contigo.</span>
+        </div>
+
+        <div class="drawer-section" style="margin-top:12px">
           <span class="drawer-label">Seguridad y respaldo</span>
           <div class="field">
             <label for="set-pin-input">${state.pinRecord ? 'Cambiar o quitar PIN (deja vacío para quitar)' : 'Activar PIN de bloqueo (4–8 dígitos)'}</label>
@@ -1791,6 +1808,20 @@ function renderSettingsModal(mRoot) {
 
   document.getElementById('modal-close').addEventListener('click', closeModal);
   document.getElementById('modal-overlay').addEventListener('click', (e) => { if (e.target.id === 'modal-overlay') closeModal(); });
+  document.getElementById('btn-share-app-web').addEventListener('click', async () => {
+    const res = await shareText(
+      `Descarga o abre Àoliáo或 (mensajería privada cifrada por código QR): ${PUBLIC_APP_URL}`,
+      'Àoliáo或 — Mensajería Privada'
+    );
+    if (res === 'copied') toast('Enlace web copiado');
+  });
+  document.getElementById('btn-share-app-apk').addEventListener('click', async () => {
+    const res = await shareText(
+      `Descarga la app Àoliáo或 para celular Android (APK): ${RELEASES_URL}`,
+      'Àoliáo或 APK Android'
+    );
+    if (res === 'copied') toast('Enlace del APK copiado');
+  });
 
   document.getElementById('btn-save-profile').addEventListener('click', () => {
     const newName = document.getElementById('set-name').value.trim() || state.identity.displayName;
@@ -1890,11 +1921,57 @@ async function importEncryptedBackupFile(file) {
 // Service Worker & Boot
 // ============================================================================
 
-if ('serviceWorker' in navigator && !window.location.hostname.includes('localhost')) {
+// Skip service worker registration on localhost or inside bundled Android WebView
+if (
+  'serviceWorker' in navigator &&
+  !window.location.hostname.includes('localhost') &&
+  window.location.hostname !== 'appassets.androidplatform.net'
+) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+
+// Native Android hardware back button hook
+window.__aoliaoBack = () => {
+  if (state.modal) {
+    closeModal();
+    return true;
+  }
+  if (state.drawerOpen) {
+    toggleDrawer();
+    return true;
+  }
+  if (state.activeContactId && window.innerWidth <= 780) {
+    state.activeContactId = null;
+    renderWorkspace();
+    return true;
+  }
+  return false;
+};
+
+// Native Android deep-link handler (aoliao://v1#...)
+window.__aoliaoHandleInvite = async (rawUri) => {
+  if (!rawUri) return;
+  if (!state.identity) {
+    sessionStorage.setItem('aoliao_pending_invite', rawUri);
+    toast('Crea tu bóveda primero para agregar este contacto');
+    return;
+  }
+  if (state.locked) {
+    sessionStorage.setItem('aoliao_pending_invite', rawUri);
+    toast('Desbloquea tu bóveda para ver la invitación');
+    return;
+  }
+  state.modal = 'scan-qr';
+  state.scanTab = 'paste';
+  await processScannedUri(rawUri);
+};
 
 render();
 if (state.identity && !state.locked) {
   initTransport();
+  const pending = sessionStorage.getItem('aoliao_pending_invite');
+  if (pending) {
+    sessionStorage.removeItem('aoliao_pending_invite');
+    setTimeout(() => window.__aoliaoHandleInvite(pending), 350);
+  }
 }

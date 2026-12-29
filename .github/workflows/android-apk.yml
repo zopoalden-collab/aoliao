@@ -1,0 +1,104 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag para publicar en GitHub Releases (ej. v1.0.0)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build web bundle into Android assets
+        run: |
+          npm ci
+          npm test
+          npm run build
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www
+          cp -r dist/* android/app/src/main/assets/www/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Restore release keystore (optional)
+        env:
+          AOLIAO_KEYSTORE_BASE64: ${{ secrets.AOLIAO_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$AOLIAO_KEYSTORE_BASE64" ]; then
+            echo "$AOLIAO_KEYSTORE_BASE64" | base64 -d > android/aoliao-release.jks
+            echo "AOLIAO_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/aoliao-release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          AOLIAO_KEYSTORE_PASSWORD: ${{ secrets.AOLIAO_KEYSTORE_PASSWORD }}
+          AOLIAO_KEY_ALIAS: ${{ secrets.AOLIAO_KEY_ALIAS }}
+          AOLIAO_KEY_PASSWORD: ${{ secrets.AOLIAO_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare APK filename
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$REF" == refs/tags/* ]]; then
+            TAG="$REF_NAME"
+          else
+            TAG="v1.0.0"
+          fi
+          cp android/app/build/outputs/apk/release/app-release.apk "Aoliao-${TAG}-android.apk"
+          echo "APK_PATH=Aoliao-${TAG}-android.apk" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aoliao-android-apk
+          path: ${{ env.APK_PATH }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --title "Àoliáo或 $RELEASE_TAG — App Android (Celular)" \
+              --notes "APK de Àoliáo或 lista para instalar y compartir en celulares Android (7.0+). Conectada al relay cifrado wss://aoliao.onrender.com/ws."
+          fi

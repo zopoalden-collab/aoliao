@@ -131,8 +131,67 @@ export function compressImageFile(file, maxDim = 1024, quality = 0.8) {
   });
 }
 
-export function downloadJsonFile(obj, filename) {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+export async function copyText(text) {
+  const value = String(text ?? '');
+  if (window.AoliaoNative?.copyText) {
+    window.AoliaoNative.copyText(value);
+    return true;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+export async function shareText(text, title = 'Àoliáo或') {
+  const value = String(text ?? '');
+  if (window.AoliaoNative?.shareText) {
+    window.AoliaoNative.shareText(value, title);
+    return true;
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  await copyText(value);
+  return 'copied';
+}
+
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo preparar el archivo.'));
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function downloadJsonFile(obj, filename) {
+  const json = JSON.stringify(obj, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  if (window.AoliaoNative?.shareFile) {
+    const b64 = await blobToBase64(blob);
+    window.AoliaoNative.shareFile(b64, filename, 'application/octet-stream', 'Respaldo cifrado Àoliáo或');
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
